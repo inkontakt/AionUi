@@ -33,8 +33,63 @@ const FormItem = Form.Item;
 const PAIRING_POLL_INTERVAL = 5_000;
 const PAIRING_TIMEOUT = 5 * 60 * 1000;
 const REMOTE_AGENT_GUIDE_URL = 'https://github.com/iOfficeAI/AionUi/wiki/Remote-Agent-Guide-Chinese';
+const DEFAULT_REMOTE_AGENT_AVATAR = '\u{1F916}';
 
 type PairingState = 'idle' | 'handshaking' | 'pending' | 'timeout';
+type RemoteAgentAuthType = RemoteAgentInput['auth_type'];
+
+const readEnvString = (...values: Array<string | undefined>): string | undefined => {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+};
+
+const parseEnvBoolean = (...values: Array<string | undefined>): boolean | undefined => {
+  const value = readEnvString(...values)?.toLowerCase();
+  if (!value) return undefined;
+  if (['1', 'true', 'yes', 'on'].includes(value)) return true;
+  if (['0', 'false', 'no', 'off'].includes(value)) return false;
+  return undefined;
+};
+
+const parseRemoteAuthType = (value?: string): RemoteAgentAuthType | undefined => {
+  if (value === 'bearer' || value === 'none') return value;
+  return undefined;
+};
+
+const resolveRemoteAgentDefaults = (): Partial<RemoteAgentInput> => {
+  const env: ImportMetaEnv = import.meta.env ?? {};
+  const url = readEnvString(
+    env.VITE_AIONUI_HERMES_GATEWAY_URL,
+    env.VITE_AIONUI_REMOTE_AGENT_URL,
+    env.VITE_AIONUI_DEFAULT_REMOTE_AGENT_URL
+  );
+  const name = readEnvString(
+    env.VITE_AIONUI_HERMES_AGENT_NAME,
+    env.VITE_AIONUI_REMOTE_AGENT_NAME,
+    env.VITE_AIONUI_DEFAULT_REMOTE_AGENT_NAME
+  );
+  const avatar = readEnvString(env.VITE_AIONUI_REMOTE_AGENT_AVATAR, env.VITE_AIONUI_DEFAULT_REMOTE_AGENT_AVATAR);
+  const authType = parseRemoteAuthType(
+    readEnvString(env.VITE_AIONUI_REMOTE_AGENT_AUTH_TYPE, env.VITE_AIONUI_DEFAULT_REMOTE_AGENT_AUTH_TYPE)
+  );
+  const allowInsecure = parseEnvBoolean(
+    env.VITE_AIONUI_REMOTE_AGENT_ALLOW_INSECURE,
+    env.VITE_AIONUI_DEFAULT_REMOTE_AGENT_ALLOW_INSECURE
+  );
+
+  return {
+    auth_type: authType ?? 'none',
+    ...(url ? { url } : {}),
+    ...(name ? { name } : url ? { name: 'Hermes' } : {}),
+    ...(avatar ? { avatar } : {}),
+    ...(allowInsecure !== undefined ? { allow_insecure: allowInsecure } : {}),
+  };
+};
+
+const DEFAULT_REMOTE_AGENT_VALUES = resolveRemoteAgentDefaults();
 
 const formatTimeLeft = (ms: number): string => {
   const totalSec = Math.ceil(ms / 1000);
@@ -71,7 +126,7 @@ const RemoteAgentFormModal: React.FC<{
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [activeProtocol, setActiveProtocol] = useState<string>('openclaw');
-  const [avatar, setAvatar] = useState<string>('\u{1F916}');
+  const [avatar, setAvatar] = useState<string>(DEFAULT_REMOTE_AGENT_VALUES.avatar || DEFAULT_REMOTE_AGENT_AVATAR);
   const [pairingState, setPairingState] = useState<PairingState>('idle');
   const [pairingTimeLeft, setPairingTimeLeft] = useState(0);
   const pollTimerRef = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -295,8 +350,11 @@ const RemoteAgentFormModal: React.FC<{
           });
         } else {
           setActiveProtocol('openclaw');
-          setAvatar('\u{1F916}');
-          form.setFieldsValue({ auth_type: 'none' });
+          setAvatar(DEFAULT_REMOTE_AGENT_VALUES.avatar || DEFAULT_REMOTE_AGENT_AVATAR);
+          form.setFieldsValue({
+            auth_type: 'none',
+            ...DEFAULT_REMOTE_AGENT_VALUES,
+          });
         }
       }}
       afterClose={() => {
@@ -348,7 +406,7 @@ const RemoteAgentFormModal: React.FC<{
             field='url'
             rules={[{ required: true, message: t('settings.remoteAgent.urlRequired') }]}
           >
-            <Input placeholder='wss://example.com/gateway' />
+            <Input placeholder={DEFAULT_REMOTE_AGENT_VALUES.url || 'wss://example.com/gateway'} />
           </FormItem>
 
           <FormItem label={t('settings.remoteAgent.auth_type')} field='auth_type' rules={[{ required: true }]}>
